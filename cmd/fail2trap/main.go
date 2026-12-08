@@ -13,14 +13,15 @@ import (
 
 func main() {
 	var (
-		listen      = flag.String("listen", "127.0.0.1:2222", "listen address (the redirect target)")
-		agentSock   = flag.String("agent-sock", os.Getenv("SSH_AUTH_SOCK"), "ssh-agent socket that holds the host key")
-		fp          = flag.String("host-key-fingerprint", "", "SHA256 fingerprint of the host key in the agent (optional; default: first identity)")
-		version     = flag.String("server-version", "", "SSH banner (default: a Debian 12 OpenSSH version string)")
-		maxConns    = flag.Int("max-conns", 128, "maximum concurrent connections")
-		backend     = flag.String("backend", "", "honeypot engine address (host:port); empty = built-in fake shell")
-		backendUser = flag.String("backend-user", "", "username for the engine session (default: attacker's username)")
-		backendPass = flag.String("backend-password", "", "password for the engine session")
+		listen       = flag.String("listen", "127.0.0.1:2222", "listen address (the redirect target)")
+		agentSock    = flag.String("agent-sock", os.Getenv("SSH_AUTH_SOCK"), "ssh-agent socket that holds the host key")
+		fp           = flag.String("host-key-fingerprint", "", "SHA256 fingerprint of the host key in the agent (optional; default: first identity)")
+		version      = flag.String("server-version", "", "SSH banner (default: a Debian 12 OpenSSH version string)")
+		maxConns     = flag.Int("max-conns", 128, "maximum concurrent connections")
+		backend      = flag.String("backend", "", "honeypot engine address (host:port); empty = built-in fake shell")
+		backendUser  = flag.String("backend-user", "", "username for the engine session (default: attacker's username)")
+		backendPass  = flag.String("backend-password", "", "password for the engine session")
+		backendProxy = flag.Bool("backend-proxy-protocol", false, "prepend a PROXY v1 header with the attacker address")
 	)
 	flag.Parse()
 
@@ -45,9 +46,10 @@ func main() {
 	}
 	if *backend != "" {
 		cfg.Backend = &terminator.Backend{
-			Addr:     *backend,
-			User:     *backendUser,
-			Password: *backendPass,
+			Addr:          *backend,
+			User:          *backendUser,
+			Password:      *backendPass,
+			ProxyProtocol: *backendProxy,
 		}
 	}
 	t, err := terminator.New(cfg)

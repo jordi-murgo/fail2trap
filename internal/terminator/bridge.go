@@ -44,7 +44,7 @@ func (t *Terminator) bridgeSession(conn *ssh.ServerConn, ch ssh.Channel, request
 		if client != nil {
 			return nil
 		}
-		c, err := t.cfg.Backend.Connect(user)
+		c, err := t.cfg.Backend.Connect(user, conn.RemoteAddr(), conn.LocalAddr())
 		if err != nil {
 			t.cfg.Logger.Emit("backend_error", map[string]any{"src_ip": src, "error": err.Error()})
 			return err
