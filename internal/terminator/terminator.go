@@ -18,6 +18,9 @@ type Config struct {
 	MaxConns         int
 	HandshakeTimeout time.Duration
 	IdleTimeout      time.Duration
+	// Backend, when non-nil, forwards every session to a honeypot engine
+	// (e.g. Cowrie) instead of using the built-in fake shell.
+	Backend *Backend
 }
 
 // Terminator is an SSH transport terminator.
@@ -158,6 +161,11 @@ type execRequest struct {
 func (t *Terminator) handleSession(conn *ssh.ServerConn, ch ssh.Channel, requests <-chan *ssh.Request) {
 	defer ch.Close()
 	src := srcIP(conn.RemoteAddr())
+
+	if t.cfg.Backend != nil {
+		t.bridgeSession(conn, ch, requests, src)
+		return
+	}
 
 	for req := range requests {
 		switch req.Type {

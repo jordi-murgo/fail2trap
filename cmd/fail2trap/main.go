@@ -13,11 +13,14 @@ import (
 
 func main() {
 	var (
-		listen    = flag.String("listen", "127.0.0.1:2222", "listen address")
-		agentSock = flag.String("agent-sock", os.Getenv("SSH_AUTH_SOCK"), "ssh-agent socket that holds the host key")
-		fp        = flag.String("host-key-fingerprint", "", "SHA256 fingerprint of the host key in the agent (optional; default: first identity)")
-		version   = flag.String("server-version", "", "SSH banner (default: a Debian 12 OpenSSH version string)")
-		maxConns  = flag.Int("max-conns", 128, "maximum concurrent connections")
+		listen      = flag.String("listen", "127.0.0.1:2222", "listen address (the redirect target)")
+		agentSock   = flag.String("agent-sock", os.Getenv("SSH_AUTH_SOCK"), "ssh-agent socket that holds the host key")
+		fp          = flag.String("host-key-fingerprint", "", "SHA256 fingerprint of the host key in the agent (optional; default: first identity)")
+		version     = flag.String("server-version", "", "SSH banner (default: a Debian 12 OpenSSH version string)")
+		maxConns    = flag.Int("max-conns", 128, "maximum concurrent connections")
+		backend     = flag.String("backend", "", "honeypot engine address (host:port); empty = built-in fake shell")
+		backendUser = flag.String("backend-user", "", "username for the engine session (default: attacker's username)")
+		backendPass = flag.String("backend-password", "", "password for the engine session")
 	)
 	flag.Parse()
 
@@ -33,13 +36,25 @@ func main() {
 	}
 
 	log := terminator.NewEventLogger(os.Stdout)
-	t, err := terminator.New(terminator.Config{
+	cfg := terminator.Config{
 		Listen:        *listen,
 		Signer:        signer,
 		Logger:        log,
 		ServerVersion: *version,
 		MaxConns:      *maxConns,
-	})
+	}
+	if *backend != "" {
+		cfg.Backend = &terminator.Backend{
+			Addr:     *backend,
+			User:     *backendUser,
+			Password: *backendPass,
+		}
+	}
+	t, err := terminator.New(cfg)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
