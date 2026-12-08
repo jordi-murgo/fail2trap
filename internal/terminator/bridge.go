@@ -83,7 +83,9 @@ func (t *Terminator) bridgeSession(conn *ssh.ServerConn, ch ssh.Channel, request
 		go func() { _, _ = io.Copy(ch.Stderr(), stderr) }()
 		go func() {
 			_, _ = io.Copy(stdin, ch)
-			closeBackend()
+			if cw, ok := stdin.(interface{ CloseWrite() error }); ok {
+				_ = cw.CloseWrite()
+			}
 		}()
 		started = true
 		return nil

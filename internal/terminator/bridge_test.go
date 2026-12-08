@@ -74,6 +74,7 @@ func (b *echoBackend) start(t *testing.T) net.Listener {
 								_ = req.Reply(true, nil)
 							case "shell":
 								_ = req.Reply(true, nil)
+								time.Sleep(50 * time.Millisecond)
 								_, _ = io.WriteString(ch, "backend-shell-ready")
 								sendExit(ch, 0)
 								_ = ch.Close()
@@ -167,11 +168,13 @@ func TestBackendShellIsRelayed(t *testing.T) {
 		t.Fatal(err)
 	}
 	stdin, _ := sess.StdinPipe()
-	_ = stdin
 	stdout, _ := sess.StdoutPipe()
 	if err := sess.Shell(); err != nil {
 		t.Fatalf("shell: %v", err)
 	}
+	// Close the write side immediately: the backend must still be able to
+	// deliver its output. A regression here broke interactive sessions.
+	_ = stdin.Close()
 	buf := make([]byte, 64)
 	n, err := stdout.Read(buf)
 	if err != nil && err != io.EOF {
