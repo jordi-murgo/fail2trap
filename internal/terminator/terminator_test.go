@@ -251,6 +251,58 @@ func TestTrapCredentials(t *testing.T) {
 	waitFor(t, log, `"user":"admin"`, 2*time.Second)
 }
 
+func TestTrapCredentialsRejectPublicKey(t *testing.T) {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := &syncBuffer{}
+	term, err := New(Config{
+		Signer:        signer,
+		Logger:        NewEventLogger(log),
+		AllowedLogins: []LoginCredential{{User: "root", Password: "123456"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = term.Serve(ctx, ln)
+	}()
+	defer func() {
+		cancel()
+		_ = ln.Close()
+		<-done
+	}()
+
+	_, clientPriv, _ := ed25519.GenerateKey(rand.Reader)
+	clientSigner, err := ssh.NewSignerFromKey(clientPriv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ssh.Dial("tcp", ln.Addr().String(), &ssh.ClientConfig{
+		User:            "root",
+		Auth:            []ssh.AuthMethod{ssh.PublicKeys(clientSigner)},
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
+		Timeout:         5 * time.Second,
+	})
+	if err == nil {
+		t.Fatal("public key was accepted while trap credentials are active")
+	}
+	waitFor(t, log, `"method":"publickey"`, 2*time.Second)
+	waitFor(t, log, `"accepted":false`, 2*time.Second)
+}
+
 func TestFingerprintFormat(t *testing.T) {
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
 	signer, _ := ssh.NewSignerFromKey(priv)

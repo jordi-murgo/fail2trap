@@ -77,11 +77,20 @@ func New(cfg Config) (*Terminator, error) {
 		return &ssh.Permissions{}, nil
 	}
 	sshc.PublicKeyCallback = func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		allowed := len(cfg.AllowedLogins) == 0
+		reason := "open"
+		if !allowed {
+			reason = "denied"
+		}
 		cfg.Logger.Emit("auth", map[string]any{
 			"src_ip": srcIP(c.RemoteAddr()), "user": c.User(),
 			"method": "publickey", "key_type": key.Type(),
-			"key_fp": ssh.FingerprintSHA256(key),
+			"key_fp":   ssh.FingerprintSHA256(key),
+			"accepted": allowed, "reason": reason,
 		})
+		if !allowed {
+			return nil, fmt.Errorf("invalid credentials")
+		}
 		return &ssh.Permissions{}, nil
 	}
 
