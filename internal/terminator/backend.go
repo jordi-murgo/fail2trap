@@ -26,6 +26,12 @@ type Backend struct {
 	ProxyProtocol bool
 }
 
+// LoginCredential is a username/password pair allowed to authenticate.
+type LoginCredential struct {
+	User     string
+	Password string
+}
+
 func (b Backend) clientConfig(user string) *ssh.ClientConfig {
 	user = sanitizeUser(user)
 	password := b.Password

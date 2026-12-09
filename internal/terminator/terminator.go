@@ -21,6 +21,9 @@ type Config struct {
 	// Backend, when non-nil, forwards every session to a honeypot engine
 	// (e.g. Cowrie) instead of using the built-in fake shell.
 	Backend *Backend
+	// AllowedLogins, when non-empty, restricts password auth to these exact
+	// user/password pairs. Empty means any password is accepted (observe-only).
+	AllowedLogins []LoginCredential
 }
 
 // Terminator is an SSH transport terminator.
@@ -59,13 +62,18 @@ func New(cfg Config) (*Terminator, error) {
 	// AddHostKey panics on an invalid signer; a wrong agent identity is caught
 	// earlier by AgentSigner.
 	sshc.AddHostKey(cfg.Signer)
-	// This is a honeypot: accept any credentials so the attacker "gets in" and
-	// reveals what they would do. Every attempt is logged.
+	// This is a honeypot: every attempt is logged. With AllowedLogins empty any
+	// password is accepted; when set, only the configured pairs get in.
 	sshc.PasswordCallback = func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
+		allowed, reason := cfg.passwordAllowed(c.User(), string(pass))
 		cfg.Logger.Emit("auth", map[string]any{
 			"src_ip": srcIP(c.RemoteAddr()), "user": c.User(),
 			"method": "password", "password": string(pass),
+			"accepted": allowed, "reason": reason,
 		})
+		if !allowed {
+			return nil, fmt.Errorf("invalid credentials")
+		}
 		return &ssh.Permissions{}, nil
 	}
 	sshc.PublicKeyCallback = func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
@@ -202,6 +210,18 @@ func srcIP(addr net.Addr) string {
 		return addr.String()
 	}
 	return host
+}
+
+func (c Config) passwordAllowed(user, password string) (bool, string) {
+	if len(c.AllowedLogins) == 0 {
+		return true, "open"
+	}
+	for _, cred := range c.AllowedLogins {
+		if cred.User == user && cred.Password == password {
+			return true, "trap"
+		}
+	}
+	return false, "denied"
 }
 
 type exitStatus struct {

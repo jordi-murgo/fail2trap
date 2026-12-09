@@ -182,6 +182,75 @@ func TestAllLogLinesAreValidJSON(t *testing.T) {
 	}
 }
 
+func TestTrapCredentials(t *testing.T) {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := &syncBuffer{}
+	term, err := New(Config{
+		Signer:        signer,
+		Logger:        NewEventLogger(log),
+		AllowedLogins: []LoginCredential{{User: "root", Password: "123456"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = term.Serve(ctx, ln)
+	}()
+	defer func() {
+		cancel()
+		_ = ln.Close()
+		<-done
+	}()
+	addr := ln.Addr().String()
+
+	client, err := ssh.Dial("tcp", addr, &ssh.ClientConfig{
+		User:            "root",
+		Auth:            []ssh.AuthMethod{ssh.Password("123456")},
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
+		Timeout:         5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("trap credential was rejected: %v", err)
+	}
+	_ = client.Close()
+	waitFor(t, log, `"accepted":true`, 2*time.Second)
+	waitFor(t, log, `"reason":"trap"`, 2*time.Second)
+
+	if _, err := ssh.Dial("tcp", addr, &ssh.ClientConfig{
+		User:            "root",
+		Auth:            []ssh.AuthMethod{ssh.Password("password")},
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
+		Timeout:         5 * time.Second,
+	}); err == nil {
+		t.Fatal("wrong password was accepted")
+	}
+	waitFor(t, log, `"accepted":false`, 2*time.Second)
+
+	if _, err := ssh.Dial("tcp", addr, &ssh.ClientConfig{
+		User:            "admin",
+		Auth:            []ssh.AuthMethod{ssh.Password("123456")},
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
+		Timeout:         5 * time.Second,
+	}); err == nil {
+		t.Fatal("trap password for a different user was accepted")
+	}
+	waitFor(t, log, `"user":"admin"`, 2*time.Second)
+}
+
 func TestFingerprintFormat(t *testing.T) {
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
 	signer, _ := ssh.NewSignerFromKey(priv)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/jordi-murgo/fail2trap/internal/terminator"
@@ -23,6 +24,15 @@ func main() {
 		backendPass  = flag.String("backend-password", "", "password for the engine session")
 		backendProxy = flag.Bool("backend-proxy-protocol", false, "prepend a PROXY v1 header with the attacker address")
 	)
+	var allowedLogins []terminator.LoginCredential
+	flag.Func("allow-password", "allowed user=password pair (repeatable); empty accepts any password", func(s string) error {
+		user, pass, ok := strings.Cut(s, "=")
+		if !ok || user == "" {
+			return fmt.Errorf("want user=password")
+		}
+		allowedLogins = append(allowedLogins, terminator.LoginCredential{User: user, Password: pass})
+		return nil
+	})
 	flag.Parse()
 
 	if *agentSock == "" {
@@ -43,6 +53,7 @@ func main() {
 		Logger:        log,
 		ServerVersion: *version,
 		MaxConns:      *maxConns,
+		AllowedLogins: allowedLogins,
 	}
 	if *backend != "" {
 		cfg.Backend = &terminator.Backend{
