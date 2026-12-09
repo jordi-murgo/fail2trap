@@ -21,6 +21,9 @@ type ptyRequest struct {
 // fresh SSH session with the same username so it can run its own emulation.
 func (t *Terminator) bridgeSession(conn *ssh.ServerConn, ch ssh.Channel, requests <-chan *ssh.Request, src string) {
 	user := conn.User()
+	if t.cfg.Backend.User != "" {
+		user = t.cfg.Backend.User
+	}
 	var (
 		client    *ssh.Client
 		session   *ssh.Session

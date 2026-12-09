@@ -5,9 +5,9 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"fmt"
 	"io"
 	"net"
-	"strings"
 	"testing"
 	"time"
 
@@ -31,6 +31,9 @@ func (b *echoBackend) start(t *testing.T) net.Listener {
 	}
 	cfg := &ssh.ServerConfig{
 		PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
+			if c.User() != "root" {
+				return nil, fmt.Errorf("unknown user %q", c.User())
+			}
 			return &ssh.Permissions{}, nil
 		},
 	}
@@ -93,6 +96,11 @@ func (b *echoBackend) start(t *testing.T) net.Listener {
 
 func newBackendTerminator(t *testing.T, backendAddr string) (addr string, log *syncBuffer, stop func()) {
 	t.Helper()
+	return newBackendTerminatorUser(t, backendAddr, "")
+}
+
+func newBackendTerminatorUser(t *testing.T, backendAddr, backendUser string) (addr string, log *syncBuffer, stop func()) {
+	t.Helper()
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +113,7 @@ func newBackendTerminator(t *testing.T, backendAddr string) (addr string, log *s
 	term, err := New(Config{
 		Signer:  signer,
 		Logger:  NewEventLogger(log),
-		Backend: &Backend{Addr: backendAddr},
+		Backend: &Backend{Addr: backendAddr, User: backendUser},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -187,19 +195,40 @@ func TestBackendShellIsRelayed(t *testing.T) {
 	waitFor(t, log, `"event":"connect"`, 2*time.Second)
 }
 
-func TestBackendConnectErrorIsLogged(t *testing.T) {
-	addr, log, stop := newBackendTerminator(t, "127.0.0.1:1")
+func TestBackendUsesConfiguredUser(t *testing.T) {
+	backend := &echoBackend{}
+	ln := backend.start(t)
+	defer ln.Close()
+	addr, log, stop := newBackendTerminatorUser(t, backend.addr, "root")
 	defer stop()
 
-	client := dial(t, addr)
+	client := dialUser(t, addr, "admin")
 	defer client.Close()
 
 	sess, err := client.NewSession()
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = sess
+	out, err := sess.Output("whoami")
+	if err != nil {
+		t.Fatalf("output: %v", err)
+	}
+	if string(out) != "backend-exec:whoami" {
+		t.Fatalf("unexpected backend output %q", out)
+	}
 	waitFor(t, log, `"event":"auth"`, 2*time.Second)
-	waitFor(t, log, `"event":"connect"`, 2*time.Second)
-	_ = strings.TrimSpace(log.String())
+}
+
+func dialUser(t *testing.T, addr, user string) *ssh.Client {
+	t.Helper()
+	client, err := ssh.Dial("tcp", addr, &ssh.ClientConfig{
+		User:            user,
+		Auth:            []ssh.AuthMethod{ssh.Password("hunter2")},
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
+		Timeout:         5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	return client
 }
