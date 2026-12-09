@@ -65,6 +65,22 @@ fail2trap \
 
 With no `--backend`, it uses a built-in fake shell (useful for tests).
 
+## Trap credentials
+
+By default the frontend accepts every password (observe-only) and logs it.
+With one or more `--allow-password user=pass` flags, only those exact pairs
+authenticate; everything else is rejected with `Permission denied`. Every
+attempt is logged with `accepted: true/false` and `reason: trap/denied`, so the
+rejected credentials remain useful intelligence.
+
+```bash
+fail2trap --allow-password root=123456 --allow-password admin=admin ...
+```
+
+The accepted credential opens the session with the backend user configured by
+`--backend-user` (default: the attacker's username). The real username and
+password stay in the frontend log.
+
 ## Test
 
 ```bash
